@@ -1,0 +1,49 @@
+<odoo>
+    <!-- 
+    <template id="payment_group_order_input" inherit_id="website_sale.payment" name="Group Order Input">
+       Deprecated: User requested Express Checkout on Cart page instead.
+    </template> 
+    -->
+
+    <template id="cart_group_order_button" inherit_id="website_sale.navigation_buttons" name="Group Order Button">
+        <xpath expr="//a[@name='website_sale_main_button']" position="before">
+            <button t-if="xmlid == 'website_sale.cart'" type="button" class="btn btn-secondary me-2 mb-2 mb-lg-0" data-bs-toggle="modal" data-bs-target="#groupOrderModal">
+                Pay as Group
+            </button>
+            
+            <!-- Modal (Placed here to ensure it's available) -->
+            <div t-if="xmlid == 'website_sale.cart'" class="modal fade text-start" id="groupOrderModal" tabindex="-1" aria-labelledby="groupOrderModalLabel" aria-hidden="true" style="z-index: 1055;">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content">
+                        <form action="/shop/group_order/pay" method="POST">
+                            <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                            <div class="modal-header">
+                                <h5 class="modal-title" id="groupOrderModalLabel">Pay with Group Order</h5>
+                                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                            </div>
+                            <div class="modal-body">
+                                <p class="small text-muted mb-3">Enter the code provided by your company. No payment detail required.</p>
+                                <div class="mb-3">
+                                    <label for="group_code" class="form-label">Group Code</label>
+                                    <input type="text" class="form-control" name="group_code" placeholder="e.g. LUNCH123" required="required"/>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="user_name" class="form-label">Your Name</label>
+                                    <input type="text" class="form-control" name="user_name" placeholder="John Doe" required="required"/>
+                                </div>
+                                <div class="mb-3">
+                                    <label for="user_phone" class="form-label">Phone Number</label>
+                                    <input type="tel" class="form-control" name="user_phone" placeholder="+1 555..." required="required"/>
+                                </div>
+                            </div>
+                            <div class="modal-footer">
+                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                                <button type="submit" class="btn btn-primary">Join Group</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </xpath>
+    </template>
+</odoo>
