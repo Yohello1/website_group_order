@@ -4,7 +4,7 @@ from odoo.addons.website_sale.controllers.main import WebsiteSale
 
 class WebsiteGroupOrder(WebsiteSale):
 
-    @http.route(['/shop/group_order/check_code'], type='json', auth="public", methods=['POST'], website=True)
+    @http.route(['/shop/group_order/check_code'], type='jsonrpc', auth="public", methods=['POST'], website=True)
     def check_group_code(self, code):
         group = request.env['group.order'].sudo().search([('code', '=', code), ('state', '=', 'open')], limit=1)
         if group:
@@ -13,8 +13,22 @@ class WebsiteGroupOrder(WebsiteSale):
 
     @http.route(['/shop/group_order/pay'], type='http', auth="public", methods=['POST'], website=True)
     def pay_with_group_code(self, group_code, user_name=None, user_phone=None, **post):
-        order = request.website.sale_get_order()
-        if not order: # Removed state check to be safe, though usually draft/sent
+        import logging
+        _logger = logging.getLogger(__name__)
+
+        _logger.info("=" * 80)
+        _logger.info("DEBUG: pay_with_group_code called")
+        _logger.info(f"request type: {type(request)}")
+        _logger.info(f"request.session type: {type(request.session)}")
+        _logger.info(f"request.session contents: {dict(request.session)}")
+        _logger.info("=" * 80)
+
+        order_id = request.session.get('sale_order_id')
+        if not order_id:
+            return request.redirect('/shop/cart')
+
+        order = request.env['sale.order'].sudo().browse(order_id)
+        if not order.exists():
             return request.redirect('/shop/cart')
 
         group = request.env['group.order'].sudo().search([('code', '=', group_code), ('state', '=', 'open')], limit=1)
@@ -38,6 +52,7 @@ class WebsiteGroupOrder(WebsiteSale):
         
         # Clean session
         request.session['sale_last_order_id'] = order.id
-        request.website.sale_reset()
+        request.session.pop('sale_order_id', None)
+        request.session.pop('website_sale_cart_quantity', None)
 
         return request.redirect('/shop/confirmation')

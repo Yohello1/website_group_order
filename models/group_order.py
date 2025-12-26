@@ -45,7 +45,7 @@ class GroupOrder(models.Model):
                     'name': f"{order.name} - {line.name}", # Add order ref to description
                     'quantity': line.product_uom_qty,
                     'price_unit': line.price_unit,
-                    'tax_ids': [(6, 0, line.tax_id.ids)],
+                    'tax_ids': [(6, 0, line.tax_ids.ids)],
                     'sale_line_ids': [(6, 0, [line.id])], # Link back to sale line
                 }))
 

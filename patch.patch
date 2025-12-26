@@ -1,0 +1,330 @@
+diff --git a/__manifest__.py b/__manifest__.py
+index a44a8d7..069ac87 100644
+--- a/__manifest__.py
++++ b/__manifest__.py
+@@ -1,6 +1,6 @@
+ {
+     'name': 'Website Group Order',
+-    'version': '1.2',
++    'version': '19.0.1.0.6',
+     'summary': 'Allow website orders to be linked to a group order via code',
+     'category': 'Website/Website',
+     'depends': ['website_sale', 'account'],
+@@ -9,6 +9,11 @@
+         'views/group_order_views.xml',
+         'views/website_sale_templates.xml',
+     ],
++    'assets': {
++        'web.assets_frontend': [
++            'website_group_order/static/src/js/website_group_order.js',
++        ],
++    },
+     'installable': True,
+     'application': True,
+     'license': 'LGPL-3',
+diff --git a/__pycache__/__init__.cpython-311.pyc b/__pycache__/__init__.cpython-311.pyc
+index d217a8c..28dcd88 100644
+Binary files a/__pycache__/__init__.cpython-311.pyc and b/__pycache__/__init__.cpython-311.pyc differ
+diff --git a/controllers/__pycache__/__init__.cpython-311.pyc b/controllers/__pycache__/__init__.cpython-311.pyc
+index 5634a2f..4627357 100644
+Binary files a/controllers/__pycache__/__init__.cpython-311.pyc and b/controllers/__pycache__/__init__.cpython-311.pyc differ
+diff --git a/controllers/__pycache__/main.cpython-311.pyc b/controllers/__pycache__/main.cpython-311.pyc
+index 1b9f760..b782032 100644
+Binary files a/controllers/__pycache__/main.cpython-311.pyc and b/controllers/__pycache__/main.cpython-311.pyc differ
+diff --git a/controllers/main.py b/controllers/main.py
+index 0b2be38..58b683a 100644
+--- a/controllers/main.py
++++ b/controllers/main.py
+@@ -4,7 +4,7 @@ from odoo.addons.website_sale.controllers.main import WebsiteSale
+ 
+ class WebsiteGroupOrder(WebsiteSale):
+ 
+-    @http.route(['/shop/group_order/check_code'], type='json', auth="public", methods=['POST'], website=True)
++    @http.route(['/shop/group_order/check_code'], type='jsonrpc', auth="public", methods=['POST'], website=True)
+     def check_group_code(self, code):
+         group = request.env['group.order'].sudo().search([('code', '=', code), ('state', '=', 'open')], limit=1)
+         if group:
+@@ -13,8 +13,22 @@ class WebsiteGroupOrder(WebsiteSale):
+ 
+     @http.route(['/shop/group_order/pay'], type='http', auth="public", methods=['POST'], website=True)
+     def pay_with_group_code(self, group_code, user_name=None, user_phone=None, **post):
+-        order = request.website.sale_get_order()
+-        if not order: # Removed state check to be safe, though usually draft/sent
++        import logging
++        _logger = logging.getLogger(__name__)
++        
++        _logger.info("=" * 80)
++        _logger.info("DEBUG: pay_with_group_code called")
++        _logger.info(f"request type: {type(request)}")
++        _logger.info(f"request.session type: {type(request.session)}")
++        _logger.info(f"request.session contents: {dict(request.session)}")
++        _logger.info("=" * 80)
++        
++        order_id = request.session.get('sale_order_id')
++        if not order_id:
++            return request.redirect('/shop/cart')
++        
++        order = request.env['sale.order'].sudo().browse(order_id)
++        if not order.exists():
+             return request.redirect('/shop/cart')
+ 
+         group = request.env['group.order'].sudo().search([('code', '=', group_code), ('state', '=', 'open')], limit=1)
+@@ -38,6 +52,7 @@ class WebsiteGroupOrder(WebsiteSale):
+         
+         # Clean session
+         request.session['sale_last_order_id'] = order.id
+-        request.website.sale_reset()
++        request.session.pop('sale_order_id', None)
++        request.session.pop('website_sale_cart_quantity', None)
+ 
+         return request.redirect('/shop/confirmation')
+diff --git a/models/__pycache__/__init__.cpython-311.pyc b/models/__pycache__/__init__.cpython-311.pyc
+index 1449424..35a40cd 100644
+Binary files a/models/__pycache__/__init__.cpython-311.pyc and b/models/__pycache__/__init__.cpython-311.pyc differ
+diff --git a/models/__pycache__/group_order.cpython-311.pyc b/models/__pycache__/group_order.cpython-311.pyc
+index 45621bb..71d6030 100644
+Binary files a/models/__pycache__/group_order.cpython-311.pyc and b/models/__pycache__/group_order.cpython-311.pyc differ
+diff --git a/models/__pycache__/sale_order.cpython-311.pyc b/models/__pycache__/sale_order.cpython-311.pyc
+deleted file mode 100644
+index 1b08f32..0000000
+Binary files a/models/__pycache__/sale_order.cpython-311.pyc and /dev/null differ
+diff --git a/models/__pycache__/sale_order_ext.cpython-311.pyc b/models/__pycache__/sale_order_ext.cpython-311.pyc
+index 4f7c41a..1751dc6 100644
+Binary files a/models/__pycache__/sale_order_ext.cpython-311.pyc and b/models/__pycache__/sale_order_ext.cpython-311.pyc differ
+diff --git a/models/group_order.py b/models/group_order.py
+index 115e40a..c2c48c2 100644
+--- a/models/group_order.py
++++ b/models/group_order.py
+@@ -45,7 +45,7 @@ class GroupOrder(models.Model):
+                     'name': f"{order.name} - {line.name}", # Add order ref to description
+                     'quantity': line.product_uom_qty,
+                     'price_unit': line.price_unit,
+-                    'tax_ids': [(6, 0, line.tax_id.ids)],
++                    'tax_ids': [(6, 0, line.tax_ids.ids)],
+                     'sale_line_ids': [(6, 0, [line.id])], # Link back to sale line
+                 }))
+ 
+diff --git a/models/sale_order.py b/models/sale_order.py
+deleted file mode 100644
+index fe81c68..0000000
+--- a/models/sale_order.py
++++ /dev/null
+@@ -1,10 +0,0 @@
+-from odoo import models, fields
+-
+-# Force Reload Comment
+-
+-class SaleOrder(models.Model):
+-    _inherit = 'sale.order'
+-
+-    group_order_id = fields.Many2one('group.order', string='Group Order', readonly=True)
+-    group_order_user_name = fields.Char(string='Group Order Guest Name')
+-    group_order_user_phone = fields.Char(string='Group Order Guest Phone')
+diff --git a/static/src/js/website_group_order.js b/static/src/js/website_group_order.js
+new file mode 100644
+index 0000000..67ba759
+--- /dev/null
++++ b/static/src/js/website_group_order.js
+@@ -0,0 +1,121 @@
++/** @odoo-module **/
++
++
++import publicWidget from "@web/legacy/js/public/public_widget";
++
++publicWidget.registry.WebsiteGroupOrderError = publicWidget.Widget.extend({
++    selector: '#wrapwrap',
++    events: {
++        'submit #group_order_form': '_onFormSubmit',
++        'input #group_order_user_name': '_onInput',
++        'input #group_order_user_phone': '_onInput',
++    },
++
++    start: function () {
++        const urlParams = new URLSearchParams(window.location.search);
++        const error = urlParams.get('error');
++        if (error === 'Invalid Group Code') {
++            this.showErrorPopup();
++        }
++        return this._super.apply(this, arguments);
++    },
++
++    /**
++     * Custom validation for Name
++     * @param {string} name 
++     * @returns {boolean}
++     */
++    validateName: function (name) {
++        // Basic requirement: at least 2 characters
++        const isValid = !!(name && name.trim().length >= 2);
++        this.$('#group_order_user_name').toggleClass('is-invalid', !isValid);
++        return isValid;
++    },
++
++    /**
++     * Custom validation for Phone
++     * @param {string} phone 
++     * @returns {boolean}
++     */
++    validatePhone: function (phone) {
++        // Basic requirement: at least 10 digits (simple regex)
++        const phoneRegex = /^[\d\s\+\-\(\)]{10,}$/;
++        const isValid = phoneRegex.test(phone);
++        this.$('#group_order_user_phone').toggleClass('is-invalid', !isValid);
++        return isValid;
++    },
++
++    _onInput: function () {
++        this._updateSubmitButtonState();
++    },
++
++    /**
++     * Updates the disabled state of the submit button based on validation.
++     */
++    _updateSubmitButtonState: function () {
++        const $form = this.$('#group_order_form');
++        const name = $form.find('#group_order_user_name').val();
++        const phone = $form.find('#group_order_user_phone').val();
++        const isNameValid = this.validateName(name);
++        const isPhoneValid = this.validatePhone(phone);
++
++        $form.find('#group_order_submit').prop('disabled', !(isNameValid && isPhoneValid));
++    },
++
++    _onFormSubmit: function (ev) {
++        const $form = $(ev.currentTarget);
++        const name = $form.find('#group_order_user_name').val();
++        const phone = $form.find('#group_order_user_phone').val();
++        const $errorDiv = $form.find('#validation_error');
++
++        $errorDiv.addClass('d-none').text('');
++
++        const isNameValid = this.validateName(name);
++        const isPhoneValid = this.validatePhone(phone);
++
++        if (!isNameValid || !isPhoneValid) {
++            ev.preventDefault();
++            let errorMsg = "Please check your inputs:";
++            if (!isNameValid) errorMsg += " Name is too short.";
++            if (!isPhoneValid) errorMsg += " Phone number is invalid.";
++
++            $errorDiv.text(errorMsg).removeClass('d-none');
++            this._updateSubmitButtonState();
++        }
++    },
++
++    showErrorPopup: function () {
++        const message = "Invalid Group Code";
++
++        // Create a premium-looking toast notification, front and center
++        const $toast = $(`
++            <div class="toast-container position-fixed top-50 start-50 translate-middle p-3" style="z-index: 1080;">
++                <div id="errorToast" class="toast hide shadow-lg border-0" role="alert" aria-live="assertive" aria-atomic="true" style="min-width: 300px;">
++                    <div class="toast-header bg-danger text-white">
++                        <i class="fa fa-exclamation-triangle me-2"></i>
++                        <strong class="me-auto">Error</strong>
++                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="toast" aria-label="Close"></button>
++                    </div>
++                    <div class="toast-body bg-white py-3">
++                        ${message}
++                    </div>
++                </div>
++            </div>
++        `);
++
++        $('body').append($toast);
++
++        const toastElement = document.getElementById('errorToast');
++        // Bootstrap 5 toast initialization
++        if (window.bootstrap && window.bootstrap.Toast) {
++            const toast = new bootstrap.Toast(toastElement, { autohide: true, delay: 5000 });
++            toast.show();
++        } else {
++            // Fallback for older bootstrap or if bootstrap is not on window
++            $toast.find('.toast').addClass('show');
++            setTimeout(() => {
++                $toast.find('.toast').removeClass('show').addClass('hide');
++            }, 5000);
++        }
++    },
++});
+diff --git a/test_import.py b/test_import.py
+new file mode 100644
+index 0000000..d7ae8ac
+--- /dev/null
++++ b/test_import.py
+@@ -0,0 +1,33 @@
++#!/usr/bin/env python3
++"""
++Direct test to import and verify the controller module loads correctly.
++"""
++
++import sys
++sys.path.insert(0, '/home/odoo/odoo19')
++sys.path.insert(0, '/home/odoo/odoo19/addons')
++
++try:
++    print("=" * 80)
++    print("Testing direct import of controller...")
++    print("=" * 80)
++    
++    from website_group_order.controllers import main
++    
++    print("✓ Successfully imported")
++    print(f"✓ WebsiteGroupOrder exists: {hasattr(main, 'WebsiteGroupOrder')}")
++    
++    if hasattr(main, 'WebsiteGroupOrder'):
++        cls = main.WebsiteGroupOrder
++        print(f"✓ pay_with_group_code exists: {hasattr(cls, 'pay_with_group_code')}")
++        
++        if hasattr(cls, 'pay_with_group_code'):
++            import inspect
++            source = inspect.getsource(cls.pay_with_group_code)
++            print("\nACTUAL SOURCE CODE:")
++            print(source[:500])
++            
++except Exception as e:
++    print(f"✗ ERROR: {e}")
++    import traceback
++    traceback.print_exc()
+diff --git a/views/website_sale_templates.xml b/views/website_sale_templates.xml
+index 56a836d..0812665 100644
+--- a/views/website_sale_templates.xml
++++ b/views/website_sale_templates.xml
+@@ -15,7 +15,7 @@
+             <div t-if="xmlid == 'website_sale.cart'" class="modal fade text-start" id="groupOrderModal" tabindex="-1" aria-labelledby="groupOrderModalLabel" aria-hidden="true" style="z-index: 1055;">
+                 <div class="modal-dialog modal-dialog-centered">
+                     <div class="modal-content">
+-                        <form action="/shop/group_order/pay" method="POST">
++                        <form action="/shop/group_order/pay" method="POST" id="group_order_form">
+                             <input type="hidden" name="csrf_token" t-att-value="request.csrf_token()"/>
+                             <div class="modal-header">
+                                 <h5 class="modal-title" id="groupOrderModalLabel">Pay with Group Order</h5>
+@@ -23,22 +23,23 @@
+                             </div>
+                             <div class="modal-body">
+                                 <p class="small text-muted mb-3">Enter the code provided by your company. No payment detail required.</p>
++                                <div id="validation_error" class="alert alert-danger d-none mb-3 small"></div>
+                                 <div class="mb-3">
+                                     <label for="group_code" class="form-label">Group Code</label>
+-                                    <input type="text" class="form-control" name="group_code" placeholder="e.g. LUNCH123" required="required"/>
++                                    <input type="text" class="form-control" name="group_code" id="group_order_code" placeholder="e.g. LUNCH123" required="required"/>
+                                 </div>
+                                 <div class="mb-3">
+                                     <label for="user_name" class="form-label">Your Name</label>
+-                                    <input type="text" class="form-control" name="user_name" placeholder="John Doe" required="required"/>
++                                    <input type="text" class="form-control" name="user_name" id="group_order_user_name" placeholder="John Doe" required="required"/>
+                                 </div>
+                                 <div class="mb-3">
+                                     <label for="user_phone" class="form-label">Phone Number</label>
+-                                    <input type="tel" class="form-control" name="user_phone" placeholder="+1 555..." required="required"/>
++                                    <input type="tel" class="form-control" name="user_phone" id="group_order_user_phone" placeholder="+1 555..." required="required"/>
+                                 </div>
+                             </div>
+                             <div class="modal-footer">
+                                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+-                                <button type="submit" class="btn btn-primary">Join Group</button>
++                                <button type="submit" class="btn btn-primary" id="group_order_submit" disabled="disabled">Join Group</button>
+                             </div>
+                         </form>
+                     </div>
+
